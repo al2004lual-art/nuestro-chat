@@ -1,0 +1,1325 @@
+<!DOCTYPE html>
+<html lang="es" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Nuestro Chat - Visor Privado</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            wa: {
+              teal: '#008069',
+              tealDark: '#075E54',
+              lightGreen: '#D9FDD3',
+              darkGreen: '#005C4B',
+              bgLight: '#EFEAE2',
+              bgDark: '#0B141A',
+              panelDark: '#111B21',
+              headerDark: '#202C33',
+              bubbleDarkIn: '#202C33',
+              bubbleLightIn: '#FFFFFF',
+              textMutedLight: '#667781',
+              textMutedDark: '#8696A0',
+              accent: '#00A884',
+              blueCheck: '#53BDEB',
+              star: '#F59E0B'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- JSZip para leer archivos .zip localmente en el navegador -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    * {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Fondo sutil estilo WhatsApp Doodle (CSS puro, sin imágenes externas) */
+    .wa-bg-light {
+      background-color: #EFEAE2;
+      background-image:
+        radial-gradient(#d8d0c3 1px, transparent 1px),
+        radial-gradient(#e0d8cc 1px, #EFEAE2 1px);
+      background-size: 28px 28px;
+      background-position: 0 0, 14px 14px;
+    }
+
+    .wa-bg-dark {
+      background-color: #0B141A;
+      background-image:
+        radial-gradient(#16222A 1px, transparent 1px),
+        radial-gradient(#131E25 1px, #0B141A 1px);
+      background-size: 28px 28px;
+      background-position: 0 0, 14px 14px;
+    }
+
+    /* Colitas de las burbujas */
+    .bubble-in::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -8px;
+      width: 0;
+      height: 0;
+      border-top: 10px solid #FFFFFF;
+      border-left: 10px solid transparent;
+    }
+    .dark .bubble-in::before {
+      border-top-color: #202C33;
+    }
+
+    .bubble-out::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      right: -8px;
+      width: 0;
+      height: 0;
+      border-top: 10px solid #D9FDD3;
+      border-right: 10px solid transparent;
+    }
+    .dark .bubble-out::before {
+      border-top-color: #005C4B;
+    }
+
+    /* Animación al saltar desde Favoritos o Buscador */
+    @keyframes highlightPulse {
+      0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(0, 168, 132, 0.7); }
+      25% { transform: scale(1.02); box-shadow: 0 0 0 6px rgba(0, 168, 132, 0.45); }
+      50% { transform: scale(1); box-shadow: 0 0 0 10px rgba(0, 168, 132, 0.15); }
+      100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(0, 168, 132, 0); }
+    }
+    .msg-highlight {
+      animation: highlightPulse 2s ease-out;
+      z-index: 20;
+    }
+
+    /* Scrollbar discreta */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.35);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="h-full overflow-hidden bg-slate-100 dark:bg-wa-bgDark text-slate-900 dark:text-slate-100">
+
+  <!-- Contenedor principal tipo app móvil centrada en escritorio -->
+  <div id="app" class="relative h-full w-full max-w-2xl mx-auto flex flex-col shadow-2xl bg-white dark:bg-wa-panelDark overflow-hidden">
+
+    <!-- ======================= PANTALLA DE BIENVENIDA / CARGA DE ZIP ======================= -->
+    <div id="welcomeScreen" class="absolute inset-0 z-50 flex flex-col items-center justify-center p-6 wa-bg-light dark:wa-bg-dark overflow-y-auto">
+      <div class="w-full max-w-md bg-white/95 dark:bg-wa-headerDark/95 backdrop-blur-md rounded-3xl p-6 sm:p-8 shadow-xl border border-slate-200/70 dark:border-slate-700/60 text-center">
+        <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-wa-teal/15 dark:bg-wa-accent/20 flex items-center justify-center text-wa-teal dark:text-wa-accent">
+          <i data-lucide="message-circle-heart" class="w-9 h-9"></i>
+        </div>
+        <h1 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mb-2">Nuestro Chat</h1>
+        <p class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-6">
+          Sube el archivo <span class="font-semibold">.zip</span> exportado de WhatsApp para guardar toda la conversación, fotos y audios en la memoria privada de este móvil. Nada sale a internet.
+        </p>
+
+        <!-- Dropzone / Botón subir ZIP -->
+        <label id="dropZone" class="group flex flex-col items-center justify-center w-full p-6 border-2 border-dashed border-wa-teal/50 dark:border-wa-accent/50 rounded-2xl cursor-pointer bg-wa-teal/5 hover:bg-wa-teal/10 dark:bg-wa-accent/5 dark:hover:bg-wa-accent/10 transition mb-4">
+          <i data-lucide="file-archive" class="w-10 h-10 text-wa-teal dark:text-wa-accent mb-2 group-hover:scale-110 transition-transform"></i>
+          <span class="text-sm font-semibold text-wa-teal dark:text-wa-accent">Seleccionar archivo .zip</span>
+          <span class="text-xs text-slate-500 dark:text-slate-400 mt-1">Exportado desde WhatsApp (con o sin archivos)</span>
+          <input id="zipInput" type="file" accept=".zip,application/zip" class="hidden" />
+        </label>
+
+        <!-- Progreso de carga -->
+        <div id="loadingBox" class="hidden mb-4 p-4 rounded-2xl bg-slate-100 dark:bg-wa-panelDark text-left">
+          <div class="flex items-center justify-between text-xs font-medium mb-2">
+            <span id="loadingStatus" class="text-slate-700 dark:text-slate-200">Leyendo archivo ZIP...</span>
+            <span id="loadingPercent" class="text-wa-teal dark:text-wa-accent font-bold">0%</span>
+          </div>
+          <div class="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+            <div id="loadingBar" class="h-full bg-wa-teal dark:bg-wa-accent transition-all duration-200" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- Botón de prueba -->
+        <button id="demoBtn" type="button" class="w-full py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700/60 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium flex items-center justify-center gap-2 transition">
+          <i data-lucide="sparkles" class="w-4 h-4 text-amber-500"></i>
+          Cargar chat de prueba
+        </button>
+
+        <div class="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+          <i data-lucide="shield-check" class="w-4 h-4 text-emerald-500"></i>
+          <span>100% privado · Guardado en IndexedDB local</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================= CABECERA PRINCIPAL ======================= -->
+    <header class="shrink-0 bg-wa-teal dark:bg-wa-headerDark text-white shadow-md z-30">
+      <div class="flex items-center justify-between px-3 py-2.5 gap-2">
+        <!-- Info chat -->
+        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          <div class="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center font-bold text-sm shrink-0 select-none" id="chatAvatar">
+            AE
+          </div>
+          <div class="min-w-0">
+            <h2 id="chatTitle" class="font-semibold text-base leading-tight truncate">Álvaro & Elena</h2>
+            <p id="chatSubtitle" class="text-[11px] text-white/80 truncate">Cargando memoria...</p>
+          </div>
+        </div>
+
+        <!-- Acciones cabecera -->
+        <div class="flex items-center gap-0.5 shrink-0">
+          <button id="toggleSearchBtn" title="Buscar mensajes" class="p-2 rounded-full hover:bg-white/10 transition">
+            <i data-lucide="search" class="w-5 h-5"></i>
+          </button>
+          <button id="openFavsBtn" title="Favoritos" class="relative p-2 rounded-full hover:bg-white/10 transition">
+            <i data-lucide="star" class="w-5 h-5"></i>
+            <span id="favCountBadge" class="hidden absolute top-0.5 right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-900 text-[10px] font-bold flex items-center justify-center shadow">
+              0
+            </span>
+          </button>
+          <button id="themeBtn" title="Modo claro / oscuro" class="p-2 rounded-full hover:bg-white/10 transition">
+            <i data-lucide="moon" id="themeIcon" class="w-5 h-5"></i>
+          </button>
+          <button id="openSettingsBtn" title="Ajustes" class="p-2 rounded-full hover:bg-white/10 transition">
+            <i data-lucide="more-vertical" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra de búsqueda desplegable -->
+      <div id="searchBar" class="hidden px-3 pb-2.5">
+        <div class="flex items-center gap-2 bg-white dark:bg-wa-panelDark rounded-xl px-3 py-1.5 text-slate-800 dark:text-slate-100 shadow-inner">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 shrink-0"></i>
+          <input id="searchInput" type="text" placeholder="Buscar palabra o fecha..." class="w-full bg-transparent text-sm outline-none" />
+          <span id="searchCount" class="text-[11px] font-medium text-slate-400 whitespace-nowrap"></span>
+          <button id="searchPrevBtn" class="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700" title="Anterior">
+            <i data-lucide="chevron-up" class="w-4 h-4"></i>
+          </button>
+          <button id="searchNextBtn" class="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700" title="Siguiente">
+            <i data-lucide="chevron-down" class="w-4 h-4"></i>
+          </button>
+          <button id="closeSearchBtn" class="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700" title="Cerrar">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- ======================= ÁREA DE CONVERSACIÓN ======================= -->
+    <main id="chatContainer" class="relative flex-1 overflow-y-auto px-3 sm:px-5 py-3 wa-bg-light dark:wa-bg-dark scroll-smooth">
+      <!-- Botón cargar mensajes anteriores -->
+      <div id="loadMoreWrapper" class="hidden text-center my-3">
+        <button id="loadMoreBtn" class="px-4 py-1.5 rounded-full bg-white/90 dark:bg-wa-headerDark/90 text-xs font-semibold text-wa-teal dark:text-wa-accent shadow border border-slate-200 dark:border-slate-700 hover:scale-105 transition">
+          Cargar mensajes anteriores
+        </button>
+      </div>
+
+      <!-- Lista de mensajes -->
+      <div id="messagesList" class="flex flex-col gap-1.5 pb-6"></div>
+    </main>
+
+    <!-- Botón flotante para bajar al final -->
+    <button id="scrollBottomBtn" class="hidden fixed sm:absolute bottom-5 right-5 z-20 w-10 h-10 rounded-full bg-white dark:bg-wa-headerDark text-slate-600 dark:text-slate-200 shadow-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-700 transition">
+      <i data-lucide="chevrons-down" class="w-5 h-5"></i>
+    </button>
+
+    <!-- ======================= PANEL DE FAVORITOS ======================= -->
+    <aside id="favsPanel" class="hidden absolute inset-0 z-40 flex flex-col bg-slate-50 dark:bg-wa-bgDark">
+      <div class="shrink-0 bg-wa-teal dark:bg-wa-headerDark text-white px-3 py-3 flex items-center justify-between shadow">
+        <div class="flex items-center gap-2.5">
+          <button id="closeFavsBtn" class="p-1.5 rounded-full hover:bg-white/10 transition">
+            <i data-lucide="arrow-left" class="w-5 h-5"></i>
+          </button>
+          <div>
+            <h3 class="font-semibold text-base leading-tight">Mensajes destacados</h3>
+            <p id="favsPanelSubtitle" class="text-[11px] text-white/80">0 guardados en favoritos</p>
+          </div>
+        </div>
+        <i data-lucide="star" class="w-5 h-5 text-amber-300 fill-amber-300 mr-1"></i>
+      </div>
+
+      <!-- Filtros de favoritos -->
+      <div class="shrink-0 flex items-center gap-2 px-3 py-2.5 bg-white dark:bg-wa-panelDark border-b border-slate-200 dark:border-slate-800">
+        <button data-fav-filter="all" class="fav-filter-btn px-3 py-1 rounded-full text-xs font-semibold bg-wa-teal text-white transition">Todos</button>
+        <button data-fav-filter="media" class="fav-filter-btn px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 transition">Solo fotos/vídeos</button>
+        <button data-fav-filter="text" class="fav-filter-btn px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 transition">Solo texto</button>
+      </div>
+
+      <!-- Lista de favoritos -->
+      <div id="favsList" class="flex-1 overflow-y-auto p-3 flex flex-col gap-3"></div>
+    </aside>
+
+    <!-- ======================= MODAL DE AJUSTES / MEMORIA ======================= -->
+    <div id="settingsModal" class="hidden fixed sm:absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="w-full sm:max-w-md bg-white dark:bg-wa-headerDark rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <i data-lucide="settings" class="w-5 h-5 text-wa-teal dark:text-wa-accent"></i>
+            Ajustes y Memoria
+          </h3>
+          <button id="closeSettingsBtn" class="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-700">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <div class="space-y-4 text-sm">
+          <!-- Nombre del chat -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Nombre en la cabecera</label>
+            <input id="settingChatTitle" type="text" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-wa-panelDark border border-slate-200 dark:border-slate-700 outline-none focus:border-wa-teal" />
+          </div>
+
+          <!-- Quién es "Yo" -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">¿Quién está leyendo? (Burbujas verdes a la derecha)</label>
+            <select id="settingMeSelect" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-wa-panelDark border border-slate-200 dark:border-slate-700 outline-none focus:border-wa-teal"></select>
+          </div>
+
+          <button id="saveSettingsBtn" class="w-full py-2.5 rounded-xl bg-wa-teal hover:bg-wa-tealDark text-white font-semibold transition">
+            Guardar cambios
+          </button>
+
+          <hr class="border-slate-200 dark:border-slate-700" />
+
+          <!-- Copia de seguridad de Favoritos -->
+          <div class="space-y-2">
+            <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">Copia de seguridad de Favoritos</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="exportFavsBtn" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-wa-panelDark dark:hover:bg-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="download" class="w-4 h-4"></i> Exportar JSON
+              </button>
+              <label class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-wa-panelDark dark:hover:bg-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition">
+                <i data-lucide="upload" class="w-4 h-4"></i> Importar JSON
+                <input id="importFavsInput" type="file" accept=".json,application/json" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <hr class="border-slate-200 dark:border-slate-700" />
+
+          <!-- Cambiar de ZIP o Borrar memoria -->
+          <div class="space-y-2">
+            <button id="changeZipBtn" class="w-full py-2.5 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center justify-center gap-2 transition">
+              <i data-lucide="file-up" class="w-4 h-4"></i> Cargar otro archivo .zip
+            </button>
+            <button id="clearDataBtn" class="w-full py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-900/30 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-300 text-xs font-semibold flex items-center justify-center gap-2 transition">
+              <i data-lucide="trash-2" class="w-4 h-4"></i> Borrar chat y memoria guardada
+            </button>
+          </div>
+
+          <!-- Confirmación inline (sin usar confirm()) -->
+          <div id="clearConfirmBox" class="hidden p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-xs">
+            <p class="font-semibold text-rose-700 dark:text-rose-300 mb-2">¿Segura que quieres borrar toda la memoria local y favoritos?</p>
+            <div class="flex gap-2">
+              <button id="confirmClearYes" class="flex-1 py-1.5 rounded-lg bg-rose-600 text-white font-semibold">Sí, borrar</button>
+              <button id="confirmClearNo" class="flex-1 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 font-semibold">Cancelar</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================= VISOR LIGHTBOX (FOTOS/VÍDEOS) ======================= -->
+    <div id="lightbox" class="hidden fixed inset-0 z-50 bg-black/95 flex flex-col justify-between p-4">
+      <div class="flex items-center justify-between text-white">
+        <div class="min-w-0 pr-3">
+          <p id="lbAuthor" class="font-semibold text-sm truncate"></p>
+          <p id="lbDate" class="text-xs text-white/70 truncate"></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="lbFavBtn" class="p-2.5 rounded-full bg-white/10 hover:bg-white/20 transition" title="Añadir o quitar de favoritos">
+            <i data-lucide="star" id="lbFavIcon" class="w-5 h-5"></i>
+          </button>
+          <button id="lbCloseBtn" class="p-2.5 rounded-full bg-white/10 hover:bg-white/20 transition" title="Cerrar">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+      <div id="lbContent" class="flex-1 flex items-center justify-center my-3 overflow-hidden"></div>
+      <p id="lbCaption" class="text-center text-sm text-white/90 max-w-xl mx-auto line-clamp-3"></p>
+    </div>
+
+    <!-- ======================= TOAST / AVISO DISCRETO ======================= -->
+    <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-slate-900/90 dark:bg-white/95 text-white dark:text-slate-900 text-xs font-semibold shadow-lg transition"></div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. GESTIÓN DE ESTADO E INDEXEDDB (MEMORIA PERSISTENTE EN EL DISPOSITIVO)
+    // =========================================================================
+    const DB_NAME = 'wa_visor_elena_db_v1';
+    const DB_VERSION = 1;
+    let db = null;
+
+    const state = {
+      chatId: 'active_chat',
+      title: 'Álvaro & Elena',
+      me: 'Elena',
+      participants: [],
+      messages: [],
+      favorites: new Set(),
+      mediaMap: new Map(),      // filename -> objectURL
+      mediaBlobsLoaded: false,
+      renderStartIndex: 0,      // Para paginación fluida desde el final
+      pageSize: 120,
+      favFilter: 'all',
+      searchResults: [],
+      searchIndex: -1,
+      activeLightboxMsgId: null
+    };
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const database = e.target.result;
+          if (!database.objectStoreNames.contains('meta')) {
+            database.createObjectStore('meta', { keyPath: 'key' });
+          }
+          if (!database.objectStoreNames.contains('media')) {
+            database.createObjectStore('media', { keyPath: 'name' });
+          }
+        };
+        req.onsuccess = () => {
+          db = req.result;
+          resolve(db);
+        };
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbPut(storeName, value) {
+      return new Promise((resolve, reject) => {
+        if (!db) return resolve();
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.objectStore(storeName).put(value);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    function idbGet(storeName, key) {
+      return new Promise((resolve, reject) => {
+        if (!db) return resolve(null);
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbGetAll(storeName) {
+      return new Promise((resolve, reject) => {
+        if (!db) return resolve([]);
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbClear(storeName) {
+      return new Promise((resolve, reject) => {
+        if (!db) return resolve();
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.objectStore(storeName).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function persistMeta() {
+      await idbPut('meta', {
+        key: 'chat_data',
+        title: state.title,
+        me: state.me,
+        participants: state.participants,
+        messages: state.messages
+      });
+      await idbPut('meta', {
+        key: 'favorites',
+        ids: Array.from(state.favorites)
+      });
+    }
+
+    async function persistFavorites() {
+      await idbPut('meta', {
+        key: 'favorites',
+        ids: Array.from(state.favorites)
+      });
+    }
+
+    async function loadFromMemory() {
+      try {
+        await openDB();
+        const savedChat = await idbGet('meta', 'chat_data');
+        const savedFavs = await idbGet('meta', 'favorites');
+
+        if (savedChat && Array.isArray(savedChat.messages) && savedChat.messages.length > 0) {
+          state.title = savedChat.title || 'Álvaro & Elena';
+          state.me = savedChat.me || 'Elena';
+          state.participants = savedChat.participants || [];
+          state.messages = savedChat.messages;
+          state.favorites = new Set((savedFavs && savedFavs.ids) ? savedFavs.ids : []);
+
+          // Restaurar blobs multimedia guardados en IndexedDB
+          const mediaItems = await idbGetAll('media');
+          for (const item of mediaItems) {
+            if (item.blob) {
+              const url = URL.createObjectURL(item.blob);
+              state.mediaMap.set(item.name.toLowerCase(), { url, type: item.type, name: item.name });
+            }
+          }
+
+          hideWelcome();
+          initChatView();
+          return true;
+        }
+      } catch (err) {
+        console.warn('No se pudo cargar IndexedDB:', err);
+      }
+      return false;
+    }
+
+    // =========================================================================
+    // 2. UTILIDADES DE UI
+    // =========================================================================
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(text) {
+      const el = $('toast');
+      el.textContent = text;
+      el.classList.remove('hidden');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+
+    function applyTheme() {
+      const dark = localStorage.getItem('wa_theme') === 'dark';
+      document.documentElement.classList.toggle('dark', dark);
+      const icon = $('themeIcon');
+      if (icon) icon.setAttribute('data-lucide', dark ? 'sun' : 'moon');
+      lucide.createIcons();
+    }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem('wa_theme', isDark ? 'dark' : 'light');
+      const icon = $('themeIcon');
+      if (icon) icon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+      lucide.createIcons();
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function getInitials(title) {
+      const parts = title.replace(/&/g, ' ').split(/\s+/).filter(Boolean);
+      if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+      return title.slice(0, 2).toUpperCase() || 'CH';
+    }
+
+    function detectMediaType(filename) {
+      const lower = filename.toLowerCase();
+      if (/\.(jpg|jpeg|png|gif|webp)$/i.test(lower)) return 'image';
+      if (/\.(mp4|mov|webm|mkv)$/i.test(lower)) return 'video';
+      if (/\.(opus|ogg|mp3|m4a|wav|aac)$/i.test(lower)) return 'audio';
+      return 'file';
+    }
+
+    // =========================================================================
+    // 3. PARSER DE ARCHIVO _chat.txt (iOS Y ANDROID, ES / EN)
+    // =========================================================================
+    function parseWhatsAppText(rawText) {
+      // Limpiar caracteres invisibles Unicode (LRM, RLM, BOM)
+      const cleaned = rawText.replace(/[\u200e\u200f\ufeff]/g, '');
+      const lines = cleaned.split(/\r?\n/);
+
+      // Formatos soportados:
+      // iOS: [12/05/24, 14:23:05] Nombre: mensaje
+      const iosRegex = /^\[(\d{1,2}[\/\.\-]\d{1,2}[\/\.\-]\d{2,4})[,\s]+(\d{1,2}:\d{2}(?::\d{2})?(?:\s?[apAP]\.?\s?[mM]\.?)?)\]\s([^:]+?):\s(.*)$/;
+      // Android: 12/05/24, 14:23 - Nombre: mensaje
+      const androidRegex = /^(\d{1,2}[\/\.\-]\d{1,2}[\/\.\-]\d{2,4})[,\s]+(\d{1,2}:\d{2}(?::\d{2})?(?:\s?[apAP]\.?\s?[mM]\.?)?)\s-\s([^:]+?):\s(.*)$/;
+      // Sistema Android: 12/05/24, 14:23 - Mensaje del sistema
+      const systemAndroidRegex = /^(\d{1,2}[\/\.\-]\d{1,2}[\/\.\-]\d{2,4})[,\s]+(\d{1,2}:\d{2}(?::\d{2})?(?:\s?[apAP]\.?\s?[mM]\.?)?)\s-\s(.*)$/;
+
+      const messages = [];
+      const participantsSet = new Set();
+      let current = null;
+
+      function extractAttachment(text) {
+        // iOS: <adjunto: 00001234-PHOTO.jpg> o <attached: ...>
+        let m = text.match(/<(?:adjunto|attached):\s*([^>]+)>/i);
+        if (m) return { filename: m[1].trim(), cleanText: text.replace(m[0], '').trim() };
+        // Android ES/EN: IMG-20240101-WA0001.jpg (archivo adjunto)
+        m = text.match(/([^\s]+\.(?:jpg|jpeg|png|gif|webp|mp4|mov|opus|ogg|mp3|m4a|pdf|webp))\s*\((?:archivo adjunto|file attached)\)/i);
+        if (m) return { filename: m[1].trim(), cleanText: text.replace(m[0], '').trim() };
+        return null;
+      }
+
+      for (const line of lines) {
+        let match = line.match(iosRegex) || line.match(androidRegex);
+        if (match) {
+          if (current) messages.push(current);
+          const date = match[1].trim();
+          const time = match[2].replace(/:\d{2}(?=\s|$)/, '').trim(); // hh:mm limpio
+          const author = match[3].trim();
+          let body = match[4];
+
+          const att = extractAttachment(body);
+          let media = null;
+          if (att) {
+            media = {
+              filename: att.filename,
+              type: detectMediaType(att.filename)
+            };
+            body = att.cleanText;
+          }
+
+          participantsSet.add(author);
+          current = {
+            id: `m_${messages.length + 1}`,
+            date,
+            time,
+            author,
+            text: body,
+            media,
+            system: false
+          };
+        } else if (line.match(systemAndroidRegex) && !line.includes(': ')) {
+          const sm = line.match(systemAndroidRegex);
+          if (current) messages.push(current);
+          current = {
+            id: `m_${messages.length + 1}`,
+            date: sm[1].trim(),
+            time: sm[2].trim(),
+            author: 'Sistema',
+            text: sm[3].trim(),
+            media: null,
+            system: true
+          };
+        } else if (current) {
+          // Línea de continuación (mensaje multilínea)
+          const att = extractAttachment(line);
+          if (att && !current.media) {
+            current.media = {
+              filename: att.filename,
+              type: detectMediaType(att.filename)
+            };
+            if (att.cleanText) current.text += '\n' + att.cleanText;
+          } else {
+            current.text += '\n' + line;
+          }
+        }
+      }
+      if (current) messages.push(current);
+
+      return {
+        messages,
+        participants: Array.from(participantsSet)
+      };
+    }
+
+    // =========================================================================
+    // 4. LECTURA DEL ARCHIVO .ZIP CON JSZIP
+    // =========================================================================
+    async function handleZipFile(file) {
+      if (!file) return;
+      const loadingBox = $('loadingBox');
+      const loadingStatus = $('loadingStatus');
+      const loadingPercent = $('loadingPercent');
+      const loadingBar = $('loadingBar');
+
+      loadingBox.classList.remove('hidden');
+      loadingStatus.textContent = 'Abriendo archivo ZIP...';
+      loadingPercent.textContent = '10%';
+      loadingBar.style.width = '10%';
+
+      try {
+        const zip = await JSZip.loadAsync(file);
+        const entries = Object.values(zip.files).filter((f) => !f.dir);
+
+        // Encontrar el archivo .txt del chat
+        const txtFile =
+          entries.find((f) => f.name.toLowerCase().endsWith('_chat.txt')) ||
+          entries.find((f) => f.name.toLowerCase().endsWith('.txt'));
+
+        if (!txtFile) {
+          throw new Error('No se encontró ningún archivo .txt dentro del .zip.');
+        }
+
+        loadingStatus.textContent = 'Procesando mensajes...';
+        loadingPercent.textContent = '35%';
+        loadingBar.style.width = '35%';
+
+        const rawText = await txtFile.async('string');
+        const parsed = parseWhatsAppText(rawText);
+
+        if (parsed.messages.length === 0) {
+          throw new Error('No se pudieron leer mensajes con formato válido de WhatsApp.');
+        }
+
+        // Limpiar memoria anterior
+        await openDB();
+        await idbClear('media');
+        state.mediaMap.forEach((m) => URL.revokeObjectURL(m.url));
+        state.mediaMap.clear();
+        state.favorites.clear();
+
+        // Extraer y guardar archivos multimedia (con límite suave de seguridad por archivo)
+        const mediaEntries = entries.filter((f) => !f.name.toLowerCase().endsWith('.txt'));
+        let processed = 0;
+        let totalStoredBytes = 0;
+        const MAX_IDB_BYTES = 180 * 1024 * 1024; // 180 MB aprox para proteger la cuota móvil
+
+        for (const entry of mediaEntries) {
+          processed++;
+          const baseName = entry.name.split('/').pop();
+          const type = detectMediaType(baseName);
+          if (type !== 'file') {
+            const blob = await entry.async('blob');
+            const url = URL.createObjectURL(blob);
+            state.mediaMap.set(baseName.toLowerCase(), { url, type, name: baseName });
+
+            if (totalStoredBytes + blob.size < MAX_IDB_BYTES) {
+              try {
+                await idbPut('media', { name: baseName, type, blob });
+                totalStoredBytes += blob.size;
+              } catch (e) {
+                console.warn('Cuota de IndexedDB llena para:', baseName);
+              }
+            }
+          }
+          if (processed % 5 === 0 || processed === mediaEntries.length) {
+            const pct = 35 + Math.round((processed / Math.max(mediaEntries.length, 1)) * 55);
+            loadingStatus.textContent = `Extrayendo archivos (${processed}/${mediaEntries.length})...`;
+            loadingPercent.textContent = `${pct}%`;
+            loadingBar.style.width = `${pct}%`;
+          }
+        }
+
+        state.messages = parsed.messages;
+        state.participants = parsed.participants;
+        // Seleccionar Elena por defecto si existe en el chat
+        const elena = state.participants.find((p) => p.toLowerCase().includes('elena'));
+        state.me = elena || state.participants[0] || 'Elena';
+        state.title = state.participants.length >= 2
+          ? `${state.participants[0]} & ${state.participants[1]}`
+          : 'Nuestro Chat';
+
+        loadingStatus.textContent = 'Guardando en la memoria del móvil...';
+        loadingPercent.textContent = '95%';
+        loadingBar.style.width = '95%';
+
+        await persistMeta();
+
+        loadingPercent.textContent = '100%';
+        loadingBar.style.width = '100%';
+
+        hideWelcome();
+        initChatView();
+        showToast(`¡Listo! ${state.messages.length.toLocaleString('es-ES')} mensajes guardados`);
+      } catch (err) {
+        console.error(err);
+        loadingStatus.textContent = 'Error: ' + err.message;
+        loadingBar.classList.replace('bg-wa-teal', 'bg-rose-500');
+        showToast('Error al leer el archivo .zip');
+      }
+    }
+
+    // =========================================================================
+    // 5. CHAT DE PRUEBA (PARA PROBAR LA INTERFAZ Y FAVORITOS AL INSTANTE)
+    // =========================================================================
+    async function loadDemoChat() {
+      const sample = [
+        { id: 'm_1', date: '14/02/2025', time: '10:15', author: 'Álvaro', text: '¡Buenos días Elena! He encontrado una forma de guardar toda nuestra conversación para que no se pierda nunca.', media: null, system: false },
+        { id: 'm_2', date: '14/02/2025', time: '10:16', author: 'Elena', text: '¿En serio? Qué ilusión me hace, me daba muchísima pena tener que borrar el chat por espacio en el móvil.', media: null, system: false },
+        { id: 'm_3', date: '14/02/2025', time: '10:18', author: 'Álvaro', text: 'Además puedes tocar cualquier mensaje o foto para añadirlo a Favoritos y volver a leer desde ahí cuando quieras.', media: null, system: false },
+        { id: 'm_4', date: '15/02/2025', time: '20:42', author: 'Elena', text: 'Me encanta esta idea ❤️ ¡Lo voy a probar ya mismo!', media: null, system: false },
+        { id: 'm_5', date: '15/02/2025', time: '20:43', author: 'Álvaro', text: 'Y se queda guardado en la memoria de tu móvil aunque cierres la web. Prueba a marcar este mensaje con la estrella ⭐', media: null, system: false }
+      ];
+      await openDB();
+      state.title = 'Álvaro & Elena';
+      state.participants = ['Álvaro', 'Elena'];
+      state.me = 'Elena';
+      state.messages = sample;
+      state.favorites = new Set(['m_4']);
+      await persistMeta();
+      hideWelcome();
+      initChatView();
+      showToast('Chat de prueba cargado');
+    }
+
+    // =========================================================================
+    // 6. RENDERIZADO DE LA CONVERSACIÓN Y PAGINACIÓN
+    // =========================================================================
+    function hideWelcome() {
+      $('welcomeScreen').classList.add('hidden');
+    }
+
+    function showWelcome() {
+      $('welcomeScreen').classList.remove('hidden');
+      $('loadingBox').classList.add('hidden');
+      $('zipInput').value = '';
+    }
+
+    function initChatView() {
+      $('chatTitle').textContent = state.title;
+      $('chatAvatar').textContent = getInitials(state.title);
+      $('chatSubtitle').textContent = `${state.messages.length.toLocaleString('es-ES')} mensajes · Guardado en local`;
+
+      state.renderStartIndex = Math.max(0, state.messages.length - state.pageSize);
+      renderMessages();
+      updateFavBadge();
+      scrollToBottom(false);
+    }
+
+    function renderMessages() {
+      const list = $('messagesList');
+      list.innerHTML = '';
+
+      const slice = state.messages.slice(state.renderStartIndex);
+      let lastDate = '';
+
+      // Mostrar u ocultar botón de cargar anteriores
+      if (state.renderStartIndex > 0) {
+        $('loadMoreWrapper').classList.remove('hidden');
+        $('loadMoreBtn').textContent = `Cargar mensajes anteriores (${state.renderStartIndex.toLocaleString('es-ES')} más)`;
+      } else {
+        $('loadMoreWrapper').classList.add('hidden');
+      }
+
+      const frag = document.createDocumentFragment();
+
+      for (const msg of slice) {
+        // Separador de fecha
+        if (msg.date !== lastDate) {
+          lastDate = msg.date;
+          const dateBadge = document.createElement('div');
+          dateBadge.className = 'flex justify-center my-2.5 sticky top-1 z-10 pointer-events-none';
+          dateBadge.innerHTML = `
+            <span class="px-3 py-1 rounded-lg bg-white/95 dark:bg-wa-headerDark/95 text-[11px] font-semibold text-slate-600 dark:text-slate-300 shadow-sm border border-slate-200/60 dark:border-slate-700/60">
+              ${escapeHtml(msg.date)}
+            </span>
+          `;
+          frag.appendChild(dateBadge);
+        }
+
+        // Mensaje del sistema
+        if (msg.system) {
+          const sys = document.createElement('div');
+          sys.className = 'flex justify-center my-1.5';
+          sys.innerHTML = `
+            <span class="px-3 py-1 rounded-lg bg-amber-100/90 dark:bg-slate-800/90 text-[11px] text-slate-700 dark:text-slate-300 text-center max-w-[85%] shadow-sm">
+              ${escapeHtml(msg.text)}
+            </span>
+          `;
+          frag.appendChild(sys);
+          continue;
+        }
+
+        const isMe = msg.author === state.me;
+        const isFav = state.favorites.has(msg.id);
+
+        const row = document.createElement('div');
+        row.id = `dom_${msg.id}`;
+        row.className = `flex w-full ${isMe ? 'justify-end' : 'justify-start'} px-1.5`;
+
+        const bubble = document.createElement('div');
+        bubble.className = `relative max-w-[82%] sm:max-w-[75%] rounded-xl px-3 pt-2 pb-1.5 shadow-sm cursor-pointer select-text transition ${
+          isMe
+            ? 'bg-wa-lightGreen dark:bg-wa-darkGreen text-slate-900 dark:text-slate-50 rounded-tr-none bubble-out'
+            : 'bg-wa-bubbleLightIn dark:bg-wa-bubbleDarkIn text-slate-900 dark:text-slate-50 rounded-tl-none bubble-in'
+        }`;
+
+        // Multimedia si existe
+        let mediaHtml = '';
+        if (msg.media) {
+          const mediaObj = state.mediaMap.get(msg.media.filename.toLowerCase());
+          if (mediaObj && mediaObj.type === 'image') {
+            mediaHtml = `
+              <div class="mb-1.5 rounded-lg overflow-hidden bg-slate-200 dark:bg-slate-800" data-lightbox="${msg.id}">
+                <img src="${mediaObj.url}" alt="Foto" loading="lazy" class="w-full max-h-72 object-cover hover:opacity-95 transition" />
+              </div>`;
+          } else if (mediaObj && mediaObj.type === 'video') {
+            mediaHtml = `
+              <div class="mb-1.5 rounded-lg overflow-hidden bg-black relative" data-lightbox="${msg.id}">
+                <video src="${mediaObj.url}" class="w-full max-h-72 object-cover"></video>
+                <div class="absolute inset-0 flex items-center justify-center bg-black/30">
+                  <div class="w-12 h-12 rounded-full bg-white/90 text-slate-900 flex items-center justify-center shadow-lg">
+                    <i data-lucide="play" class="w-6 h-6 ml-0.5"></i>
+                  </div>
+                </div>
+              </div>`;
+          } else if (mediaObj && mediaObj.type === 'audio') {
+            mediaHtml = `
+              <div class="mb-1.5 min-w-[210px]">
+                <audio controls src="${mediaObj.url}" class="w-full h-9"></audio>
+              </div>`;
+          } else {
+            mediaHtml = `
+              <div class="mb-1.5 px-2.5 py-2 rounded-lg bg-black/5 dark:bg-white/10 text-xs flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                <i data-lucide="paperclip" class="w-4 h-4 shrink-0"></i>
+                <span class="truncate">${escapeHtml(msg.media.filename)}</span>
+              </div>`;
+          }
+        }
+
+        const safeText = msg.text
+          ? `<p class="text-[14.5px] leading-snug whitespace-pre-wrap break-words">${escapeHtml(msg.text)}</p>`
+          : '';
+
+        bubble.innerHTML = `
+          ${mediaHtml}
+          ${safeText}
+          <div class="flex items-center justify-end gap-1 mt-1 text-[10.5px] ${isMe ? 'text-slate-600 dark:text-emerald-200/80' : 'text-wa-textMutedLight dark:text-wa-textMutedDark'}">
+            <button type="button" data-toggle-fav="${msg.id}" title="${isFav ? 'Quitar de favoritos' : 'Añadir a favoritos'}" class="mr-0.5 p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 transition">
+              <i data-lucide="star" class="w-3.5 h-3.5 ${isFav ? 'text-amber-500 fill-amber-500' : 'opacity-40 hover:opacity-100'}"></i>
+            </button>
+            <span>${escapeHtml(msg.time)}</span>
+            ${isMe ? '<i data-lucide="check-check" class="w-3.5 h-3.5 text-wa-blueCheck"></i>' : ''}
+          </div>
+        `;
+
+        // Click en la estrella o en la foto
+        bubble.addEventListener('click', (e) => {
+          const favBtn = e.target.closest('[data-toggle-fav]');
+          const lbTrigger = e.target.closest('[data-lightbox]');
+          if (favBtn) {
+            e.stopPropagation();
+            toggleFavorite(msg.id);
+          } else if (lbTrigger) {
+            e.stopPropagation();
+            openLightbox(msg.id);
+          }
+        });
+
+        row.appendChild(bubble);
+        frag.appendChild(row);
+      }
+
+      list.appendChild(frag);
+      lucide.createIcons();
+    }
+
+    function scrollToBottom(smooth = true) {
+      const container = $('chatContainer');
+      container.scrollTo({
+        top: container.scrollHeight,
+        behavior: smooth ? 'smooth' : 'auto'
+      });
+    }
+
+    function jumpToMessage(msgId) {
+      const index = state.messages.findIndex((m) => m.id === msgId);
+      if (index === -1) return;
+
+      // Si el mensaje está más arriba del bloque actual, ampliamos el renderizado
+      if (index < state.renderStartIndex) {
+        state.renderStartIndex = Math.max(0, index - 20);
+        renderMessages();
+      }
+
+      setTimeout(() => {
+        const el = document.getElementById(`dom_${msgId}`);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const bubble = el.firstElementChild;
+          if (bubble) {
+            bubble.classList.remove('msg-highlight');
+            void bubble.offsetWidth;
+            bubble.classList.add('msg-highlight');
+          }
+        }
+      }, 60);
+    }
+
+    // =========================================================================
+    // 7. SISTEMA DE FAVORITOS
+    // =========================================================================
+    async function toggleFavorite(msgId) {
+      if (state.favorites.has(msgId)) {
+        state.favorites.delete(msgId);
+        showToast('Quitado de Favoritos');
+      } else {
+        state.favorites.add(msgId);
+        showToast('Guardado en Favoritos ⭐');
+      }
+      await persistFavorites();
+      updateFavBadge();
+
+      // Actualizar icono de estrella en el DOM si está visible
+      const btn = document.querySelector(`[data-toggle-fav="${msgId}"] i`);
+      if (btn) {
+        const isFav = state.favorites.has(msgId);
+        btn.className = `w-3.5 h-3.5 ${isFav ? 'text-amber-500 fill-amber-500' : 'opacity-40 hover:opacity-100'}`;
+      }
+      // Actualizar icono del lightbox si está abierto
+      if (state.activeLightboxMsgId === msgId) {
+        updateLightboxStar(msgId);
+      }
+      // Re-renderizar panel si está abierto
+      if (!$('favsPanel').classList.contains('hidden')) {
+        renderFavoritesPanel();
+      }
+    }
+
+    function updateFavBadge() {
+      const count = state.favorites.size;
+      const badge = $('favCountBadge');
+      if (count > 0) {
+        badge.textContent = count > 99 ? '99+' : count;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+      $('favsPanelSubtitle').textContent = `${count} guardado${count === 1 ? '' : 's'} en favoritos`;
+    }
+
+    function renderFavoritesPanel() {
+      const list = $('favsList');
+      list.innerHTML = '';
+
+      let favMsgs = state.messages.filter((m) => state.favorites.has(m.id));
+      if (state.favFilter === 'media') {
+        favMsgs = favMsgs.filter((m) => m.media && (m.media.type === 'image' || m.media.type === 'video'));
+      } else if (state.favFilter === 'text') {
+        favMsgs = favMsgs.filter((m) => !m.media && m.text);
+      }
+
+      if (favMsgs.length === 0) {
+        list.innerHTML = `
+          <div class="flex flex-col items-center justify-center py-16 px-6 text-center text-slate-400">
+            <i data-lucide="star-off" class="w-12 h-12 mb-3 opacity-40"></i>
+            <p class="text-sm font-semibold text-slate-600 dark:text-slate-300">Aún no hay favoritos aquí</p>
+            <p class="text-xs mt-1">Pulsa la estrellita ⭐ en cualquier mensaje o foto del chat para guardarlo.</p>
+          </div>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      for (const msg of favMsgs) {
+        const card = document.createElement('div');
+        card.className = 'bg-white dark:bg-wa-headerDark rounded-2xl p-3.5 shadow-sm border border-slate-200/70 dark:border-slate-700/60';
+
+        let preview = '';
+        if (msg.media) {
+          const mediaObj = state.mediaMap.get(msg.media.filename.toLowerCase());
+          if (mediaObj && mediaObj.type === 'image') {
+            preview = `<img src="${mediaObj.url}" class="w-full max-h-48 object-cover rounded-xl mb-2 cursor-pointer" data-open-lb="${msg.id}" />`;
+          } else if (mediaObj && mediaObj.type === 'video') {
+            preview = `<div class="mb-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-wa-panelDark text-xs flex items-center gap-2 cursor-pointer" data-open-lb="${msg.id}"><i data-lucide="video" class="w-4 h-4 text-wa-teal"></i><span>Vídeo: ${escapeHtml(msg.media.filename)}</span></div>`;
+          }
+        }
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between text-xs mb-2">
+            <span class="font-bold text-wa-teal dark:text-wa-accent">${escapeHtml(msg.author)}</span>
+            <span class="text-slate-400">${escapeHtml(msg.date)} · ${escapeHtml(msg.time)}</span>
+          </div>
+          ${preview}
+          ${msg.text ? `<p class="text-sm text-slate-800 dark:text-slate-100 whitespace-pre-wrap line-clamp-4 mb-3">${escapeHtml(msg.text)}</p>` : ''}
+          <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-700/60">
+            <button type="button" data-remove-fav="${msg.id}" class="text-xs font-medium text-rose-500 hover:underline flex items-center gap-1">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Quitar
+            </button>
+            <button type="button" data-goto-msg="${msg.id}" class="px-3 py-1.5 rounded-lg bg-wa-teal hover:bg-wa-tealDark text-white text-xs font-semibold flex items-center gap-1 transition">
+              Ir al mensaje <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        `;
+
+        card.addEventListener('click', (e) => {
+          const goBtn = e.target.closest('[data-goto-msg]');
+          const remBtn = e.target.closest('[data-remove-fav]');
+          const lbBtn = e.target.closest('[data-open-lb]');
+          if (goBtn) {
+            $('favsPanel').classList.add('hidden');
+            jumpToMessage(msg.id);
+          } else if (remBtn) {
+            toggleFavorite(msg.id);
+          } else if (lbBtn) {
+            openLightbox(msg.id);
+          }
+        });
+
+        list.appendChild(card);
+      }
+
+      lucide.createIcons();
+    }
+
+    // =========================================================================
+    // 8. LIGHTBOX (FOTOS / VÍDEOS)
+    // =========================================================================
+    function updateLightboxStar(msgId) {
+      const isFav = state.favorites.has(msgId);
+      const icon = $('lbFavIcon');
+      icon.setAttribute('data-lucide', 'star');
+      icon.className = `w-5 h-5 ${isFav ? 'text-amber-400 fill-amber-400' : 'text-white'}`;
+      lucide.createIcons();
+    }
+
+    function openLightbox(msgId) {
+      const msg = state.messages.find((m) => m.id === msgId);
+      if (!msg || !msg.media) return;
+      const mediaObj = state.mediaMap.get(msg.media.filename.toLowerCase());
+      if (!mediaObj) return;
+
+      state.activeLightboxMsgId = msgId;
+      $('lbAuthor').textContent = msg.author;
+      $('lbDate').textContent = `${msg.date} · ${msg.time}`;
+      $('lbCaption').textContent = msg.text || '';
+
+      const content = $('lbContent');
+      if (mediaObj.type === 'image') {
+        content.innerHTML = `<img src="${mediaObj.url}" class="max-h-full max-w-full rounded-lg object-contain" />`;
+      } else if (mediaObj.type === 'video') {
+        content.innerHTML = `<video src="${mediaObj.url}" controls autoplay class="max-h-full max-w-full rounded-lg"></video>`;
+      }
+
+      updateLightboxStar(msgId);
+      $('lightbox').classList.remove('hidden');
+    }
+
+    function closeLightbox() {
+      $('lightbox').classList.add('hidden');
+      $('lbContent').innerHTML = '';
+      state.activeLightboxMsgId = null;
+    }
+
+    // =========================================================================
+    // 9. BÚSQUEDA EN TIEMPO REAL
+    // =========================================================================
+    function runSearch(query) {
+      const q = query.trim().toLowerCase();
+      if (!q) {
+        state.searchResults = [];
+        state.searchIndex = -1;
+        $('searchCount').textContent = '';
+        return;
+      }
+      state.searchResults = state.messages
+        .filter((m) => (m.text && m.text.toLowerCase().includes(q)) || (m.date && m.date.includes(q)))
+        .map((m) => m.id);
+
+      if (state.searchResults.length > 0) {
+        state.searchIndex = state.searchResults.length - 1;
+        $('searchCount').textContent = `${state.searchIndex + 1}/${state.searchResults.length}`;
+        jumpToMessage(state.searchResults[state.searchIndex]);
+      } else {
+        state.searchIndex = -1;
+        $('searchCount').textContent = '0/0';
+      }
+    }
+
+    // =========================================================================
+    // 10. EVENTOS E INICIALIZACIÓN
+    // =========================================================================
+    function bindEvents() {
+      // Subir ZIP
+      $('zipInput').addEventListener('change', (e) => {
+        if (e.target.files[0]) handleZipFile(e.target.files[0]);
+      });
+
+      // Drag & Drop en escritorio
+      const dz = $('dropZone');
+      dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('scale-[1.02]'); });
+      dz.addEventListener('dragleave', () => dz.classList.remove('scale-[1.02]'));
+      dz.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dz.classList.remove('scale-[1.02]');
+        if (e.dataTransfer.files[0]) handleZipFile(e.dataTransfer.files[0]);
+      });
+
+      // Demo
+      $('demoBtn').addEventListener('click', loadDemoChat);
+
+      // Tema
+      $('themeBtn').addEventListener('click', toggleTheme);
+
+      // Paginación mensajes anteriores
+      $('loadMoreBtn').addEventListener('click', () => {
+        const prevHeight = $('chatContainer').scrollHeight;
+        state.renderStartIndex = Math.max(0, state.renderStartIndex - state.pageSize);
+        renderMessages();
+        const newHeight = $('chatContainer').scrollHeight;
+        $('chatContainer').scrollTop = newHeight - prevHeight;
+      });
+
+      // Botón bajar al final
+      $('chatContainer').addEventListener('scroll', () => {
+        const el = $('chatContainer');
+        const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+        $('scrollBottomBtn').classList.toggle('hidden', dist < 350);
+      });
+      $('scrollBottomBtn').addEventListener('click', () => scrollToBottom(true));
+
+      // Búsqueda
+      $('toggleSearchBtn').addEventListener('click', () => {
+        $('searchBar').classList.toggle('hidden');
+        if (!$('searchBar').classList.contains('hidden')) $('searchInput').focus();
+      });
+      $('closeSearchBtn').addEventListener('click', () => {
+        $('searchBar').classList.add('hidden');
+        $('searchInput').value = '';
+        $('searchCount').textContent = '';
+      });
+      $('searchInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') runSearch(e.target.value);
+      });
+      let searchDebounce;
+      $('searchInput').addEventListener('input', (e) => {
+        clearTimeout(searchDebounce);
+        searchDebounce = setTimeout(() => runSearch(e.target.value), 300);
+      });
+      $('searchPrevBtn').addEventListener('click', () => {
+        if (state.searchResults.length === 0) return;
+        state.searchIndex = (state.searchIndex - 1 + state.searchResults.length) % state.searchResults.length;
+        $('searchCount').textContent = `${state.searchIndex + 1}/${state.searchResults.length}`;
+        jumpToMessage(state.searchResults[state.searchIndex]);
+      });
+      $('searchNextBtn').addEventListener('click', () => {
+        if (state.searchResults.length === 0) return;
+        state.searchIndex = (state.searchIndex + 1) % state.searchResults.length;
+        $('searchCount').textContent = `${state.searchIndex + 1}/${state.searchResults.length}`;
+        jumpToMessage(state.searchResults[state.searchIndex]);
+      });
+
+      // Panel Favoritos
+      $('openFavsBtn').addEventListener('click', () => {
+        renderFavoritesPanel();
+        $('favsPanel').classList.remove('hidden');
+      });
+      $('closeFavsBtn').addEventListener('click', () => $('favsPanel').classList.add('hidden'));
+      document.querySelectorAll('.fav-filter-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.favFilter = btn.dataset.favFilter;
+          document.querySelectorAll('.fav-filter-btn').forEach((b) => {
+            const active = b.dataset.favFilter === state.favFilter;
+            b.className = `fav-filter-btn px-3 py-1 rounded-full text-xs font-semibold transition ${
+              active ? 'bg-wa-teal text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+            }`;
+          });
+          renderFavoritesPanel();
+        });
+      });
+
+      // Lightbox
+      $('lbCloseBtn').addEventListener('click', closeLightbox);
+      $('lbFavBtn').addEventListener('click', () => {
+        if (state.activeLightboxMsgId) toggleFavorite(state.activeLightboxMsgId);
+      });
+
+      // Ajustes
+      $('openSettingsBtn').addEventListener('click', () => {
+        $('settingChatTitle').value = state.title;
+        const sel = $('settingMeSelect');
+        sel.innerHTML = '';
+        for (const p of state.participants) {
+          const opt = document.createElement('option');
+          opt.value = p;
+          opt.textContent = p;
+          if (p === state.me) opt.selected = true;
+          sel.appendChild(opt);
+        }
+        $('clearConfirmBox').classList.add('hidden');
+        $('settingsModal').classList.remove('hidden');
+      });
+      $('closeSettingsBtn').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
+      $('saveSettingsBtn').addEventListener('click', async () => {
+        state.title = $('settingChatTitle').value.trim() || state.title;
+        state.me = $('settingMeSelect').value || state.me;
+        await persistMeta();
+        $('chatTitle').textContent = state.title;
+        $('chatAvatar').textContent = getInitials(state.title);
+        renderMessages();
+        $('settingsModal').classList.add('hidden');
+        showToast('Ajustes guardados');
+      });
+
+      // Exportar / Importar Favoritos JSON
+      $('exportFavsBtn').addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify({ favorites: Array.from(state.favorites), title: state.title }, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'favoritos-nuestro-chat.json';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Copia de favoritos descargada');
+      });
+      $('importFavsInput').addEventListener('change', async (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        try {
+          const data = JSON.parse(await f.text());
+          if (Array.isArray(data.favorites)) {
+            data.favorites.forEach((id) => state.favorites.add(id));
+            await persistFavorites();
+            updateFavBadge();
+            renderMessages();
+            showToast('Favoritos importados');
+          }
+        } catch (err) {
+          showToast('Archivo JSON no válido');
+        }
+      });
+
+      // Cambiar ZIP
+      $('changeZipBtn').addEventListener('click', () => {
+        $('settingsModal').classList.add('hidden');
+        showWelcome();
+      });
+
+      // Borrar memoria
+      $('clearDataBtn').addEventListener('click', () => $('clearConfirmBox').classList.remove('hidden'));
+      $('confirmClearNo').addEventListener('click', () => $('clearConfirmBox').classList.add('hidden'));
+      $('confirmClearYes').addEventListener('click', async () => {
+        await idbClear('meta');
+        await idbClear('media');
+        state.mediaMap.forEach((m) => URL.revokeObjectURL(m.url));
+        state.mediaMap.clear();
+        state.messages = [];
+        state.favorites.clear();
+        $('settingsModal').classList.add('hidden');
+        showWelcome();
+        showToast('Memoria borrada por completo');
+      });
+    }
+
+    window.addEventListener('load', async () => {
+      applyTheme();
+      bindEvents();
+      await loadFromMemory();
+      lucide.createIcons();
+    });
+  </script>
+</body>
+</html>
