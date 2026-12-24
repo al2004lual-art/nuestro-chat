@@ -58,19 +58,25 @@
     .icon-btn:hover { background: rgba(255,255,255,0.24); }
     .icon-btn.active { background: var(--star); color: #111; }
 
-    /* Barra de búsqueda */
-    .search-bar {
+    /* Barras desplegables (búsqueda y fecha) */
+    .search-bar, .date-bar {
       display: none; background: var(--bg-panel); padding: 8px 12px; border-bottom: 1px solid var(--border);
-      gap: 8px; align-items: center; z-index: 9;
+      gap: 8px; align-items: center; flex-wrap: wrap; z-index: 9;
     }
-    .search-bar.open { display: flex; }
-    .search-bar input {
-      flex: 1; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border);
+    .search-bar.open, .date-bar.open { display: flex; }
+    .search-bar input[type="text"], .date-bar input[type="date"] {
+      flex: 1; min-width: 160px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border);
       background: var(--bg-app); color: var(--text-main); outline: none; font-size: 14px;
     }
-    .search-bar button {
-      border: none; background: var(--accent); color: #fff; padding: 8px 12px;
-      border-radius: 8px; cursor: pointer; font-size: 13px;
+    .search-bar button, .date-bar button {
+      border: none; background: var(--accent); color: #fff; padding: 8px 14px;
+      border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
+    }
+    .date-bar .btn-close-bar {
+      background: var(--bg-app); color: var(--text-main); border: 1px solid var(--border);
+    }
+    .date-feedback {
+      width: 100%; font-size: 12px; color: var(--text-muted);
     }
 
     /* Contenedor principal */
@@ -208,12 +214,20 @@
       </div>
     </div>
     <div class="header-actions">
-      <button class="icon-btn" id="btnSearch" title="Buscar">🔍</button>
+      <button class="icon-btn" id="btnDate" title="Ir a una fecha">📅</button>
+      <button class="icon-btn" id="btnSearch" title="Buscar texto">🔍</button>
       <button class="icon-btn" id="btnFavs" title="Favoritos">⭐</button>
       <button class="icon-btn" id="btnTheme" title="Modo oscuro/claro">🌓</button>
       <button class="icon-btn" id="btnFolder" title="Cambiar carpeta">📁</button>
     </div>
   </header>
+
+  <div class="date-bar" id="dateBar">
+    <input type="date" id="datePicker" />
+    <button id="btnGoDate">Ir a la fecha</button>
+    <button class="btn-close-bar" id="btnCloseDate">Cerrar</button>
+    <div class="date-feedback" id="dateFeedback"></div>
+  </div>
 
   <div class="search-bar" id="searchBar">
     <input type="text" id="searchInput" placeholder="Buscar mensaje en todo el chat…" />
@@ -264,13 +278,13 @@
 
     let messages = [];
     let filteredIndices = [];
-    let mediaMap = new Map(); // filename.toLowerCase() -> File object
-    let objectUrlCache = new Map(); // filename -> blobUrl
+    let mediaMap = new Map();
+    let objectUrlCache = new Map();
     let favorites = new Set(JSON.parse(localStorage.getItem(STORAGE_KEY_FAVS) || "[]"));
     let mySenderName = localStorage.getItem(STORAGE_KEY_ME) || "";
     let favFilter = "all";
 
-    // Paginación para que no se trabe si hay 100.000 mensajes
+    // Paginación
     const PAGE_SIZE = 150;
     let renderStart = 0;
     let renderEnd = 0;
@@ -283,6 +297,9 @@
     const folderInputFallback = document.getElementById("folderInputFallback");
     const searchBar = document.getElementById("searchBar");
     const searchInput = document.getElementById("searchInput");
+    const dateBar = document.getElementById("dateBar");
+    const datePicker = document.getElementById("datePicker");
+    const dateFeedback = document.getElementById("dateFeedback");
     const favPanel = document.getElementById("favPanel");
     const favList = document.getElementById("favList");
     const favCount = document.getElementById("favCount");
@@ -320,7 +337,7 @@
       }
     };
 
-    // Cargar carpeta descomprimida (funciona en PC, Mac y pendrive sin saturar la RAM)
+    // Cargar carpeta descomprimida
     folderInputFallback.addEventListener("change", async (e) => {
       const files = Array.from(e.target.files || []);
       if (!files.length) return;
@@ -348,7 +365,15 @@
       const text = await chatFile.text();
       messages = parseWhatsAppText(text);
 
-      // Detectar remitente por defecto si no está guardado
+      // Configurar rango del calendario según las fechas reales del chat
+      const validDates = messages.map(m => m.isoDate).filter(Boolean);
+      if (validDates.length) {
+        datePicker.min = validDates[0];
+        datePicker.max = validDates[validDates.length - 1];
+        datePicker.value = validDates[0];
+        dateFeedback.textContent = `Rango del chat: del ${messages[0].date} al ${messages[messages.length - 1].date}`;
+      }
+
       const senders = [...new Set(messages.map(m => m.sender).filter(Boolean))];
       if (!mySenderName && senders.length) {
         const foundAlvaro = senders.find(s => s.toLowerCase().includes("álvaro") || s.toLowerCase().includes("alvaro"));
@@ -382,7 +407,18 @@
       return url;
     }
 
-    // Parser compatible con iOS ([dd/mm/yy, hh:mm:ss] Nombre: msg) y Android (dd/mm/yy, hh:mm - Nombre: msg)
+    // Convertir "d/m/yy" o "dd/mm/yyyy" a "YYYY-MM-DD" para el calendario
+    function toIsoDate(dateStr) {
+      const parts = dateStr.split("/");
+      if (parts.length !== 3) return "";
+      const day = parts[0].padStart(2, "0");
+      const month = parts[1].padStart(2, "0");
+      let year = parts[2];
+      if (year.length === 2) year = "20" + year;
+      return `${year}-${month}-${day}`;
+    }
+
+    // Parser compatible con iOS y Android
     function parseWhatsAppText(raw) {
       const lines = raw.split(/\r?\n/);
       const out = [];
@@ -393,18 +429,16 @@
       let current = null;
 
       for (const rawLine of lines) {
-        // Limpiar caracteres invisibles Unicode de iOS (LRM, etc.)
         const line = rawLine.replace(/[\u200e\u200f\u202a-\u202e]/g, "");
         let m = line.match(iosRegex) || line.match(androidRegex);
         if (m) {
           if (current) out.push(finalizeMessage(current, out.length));
-          current = { date: m[1], time: m[2], sender: m[3].trim(), text: m[4] };
+          current = { date: m[1], isoDate: toIsoDate(m[1]), time: m[2], sender: m[3].trim(), text: m[4] };
         } else if (current) {
-          // Línea de continuación
           current.text += "\n" + line;
         } else {
           const s = line.match(sysRegex);
-          if (s) out.push(finalizeMessage({ date: s[1], time: s[2], sender: "", text: s[3] }, out.length));
+          if (s) out.push(finalizeMessage({ date: s[1], isoDate: toIsoDate(s[1]), time: s[2], sender: "", text: s[3] }, out.length));
         }
       }
       if (current) out.push(finalizeMessage(current, out.length));
@@ -412,7 +446,6 @@
     }
 
     function finalizeMessage(msg, idx) {
-      // Detectar adjunto: <adjunto: 00001234-PHOTO-2024-01-01.jpg> o "archivo.jpg (archivo adjunto)"
       let media = null;
       const iosAtt = msg.text.match(/<adjunto:\s*([^>]+)>/i) || msg.text.match(/<attached:\s*([^>]+)>/i);
       const andAtt = msg.text.match(/([^\s<>]+\.(?:jpg|jpeg|png|gif|webp|mp4|mov|opus|mp3|m4a|ogg))\s*\((?:archivo adjunto|file attached)\)/i);
@@ -427,7 +460,7 @@
       return { ...msg, media, id };
     }
 
-    // Observer para cargar fotos/vídeos de forma perezosa (solo al acercarse en scroll)
+    // Carga perezosa de fotos/vídeos
     const mediaObserver = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
@@ -568,6 +601,43 @@
       }
     }
 
+    // --- BUSCAR POR FECHA (CALENDARIO) ---
+    document.getElementById("btnDate").onclick = () => {
+      searchBar.classList.remove("open");
+      dateBar.classList.toggle("open");
+    };
+    document.getElementById("btnCloseDate").onclick = () => {
+      dateBar.classList.remove("open");
+    };
+    document.getElementById("btnGoDate").onclick = () => {
+      const targetIso = datePicker.value;
+      if (!targetIso || !messages.length) return;
+
+      // Restaurar el chat completo si había una búsqueda de texto activa
+      searchInput.value = "";
+      filteredIndices = messages.map((_, i) => i);
+
+      // Buscar el primer mensaje de esa fecha exacta o el más cercano posterior
+      let pos = messages.findIndex(m => m.isoDate === targetIso);
+      let exact = true;
+      if (pos === -1) {
+        exact = false;
+        pos = messages.findIndex(m => m.isoDate && m.isoDate > targetIso);
+      }
+      if (pos === -1) {
+        pos = messages.length - 1;
+      }
+
+      const foundMsg = messages[pos];
+      dateFeedback.textContent = exact
+        ? `Mostrando mensajes desde el ${foundMsg.date}.`
+        : `No hubo mensajes ese día. Saltando al más cercano: ${foundMsg.date}.`;
+
+      renderStart = Math.max(0, pos - 20);
+      renderEnd = Math.min(filteredIndices.length, pos + 130);
+      renderSlice(false, foundMsg.id);
+    };
+
     // Favoritos persistentes
     function toggleFav(id, btnEl) {
       if (favorites.has(id)) {
@@ -634,7 +704,6 @@
     }
 
     function jumpToMessage(id) {
-      // Quitar filtro de búsqueda para saltar al chat completo
       searchInput.value = "";
       filteredIndices = messages.map((_, i) => i);
       const pos = filteredIndices.findIndex(i => messages[i].id === id);
@@ -646,8 +715,9 @@
       renderSlice(false, id);
     }
 
-    // Búsqueda
+    // Búsqueda por texto
     document.getElementById("btnSearch").onclick = () => {
+      dateBar.classList.remove("open");
       searchBar.classList.toggle("open");
       if (searchBar.classList.contains("open")) searchInput.focus();
     };
